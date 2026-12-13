@@ -1,5 +1,5 @@
-// Binge mode: a show waits for the whole season before it moves to Watching or gets its
-// "New episodes!" tag. Mirrored in supabase/functions/check-shows/alerts.ts, so the app and
+// Binge mode: when a new season starts the show moves to Watching marked "Holding to binge",
+// and gets its "New episodes!" tag and alert only once the whole season is out. Mirrored in supabase/functions/check-shows/alerts.ts, so the app and
 // the 3-hourly check agree; keep the two in step.
 import { localDate } from './dates';
 import { newestAired } from './episodes';
@@ -50,9 +50,8 @@ export function seasonSoFar(show: TmdbShow, today = localDate()): SeasonSoFar | 
   return { season, aired: aired.episode_number, total: Math.max(total, aired.episode_number), complete, airedOn: aired.air_date };
 }
 
-/** "Airing now: 3 of 10 episodes out", for a binge show part way through a season. */
-export function airingNote(s: SeasonSoFar) {
+/** "Holding to binge: 3 of 10 out", for a binge show part way through a season. */
+export function holdingNote(s: SeasonSoFar) {
   if (s.complete) return null;
-  const n = s.aired;
-  return s.total > n ? `Airing now: ${n} of ${s.total} episodes out` : `Airing now: ${n} episode${n === 1 ? '' : 's'} out`;
+  return s.total > s.aired ? `Holding to binge: ${s.aired} of ${s.total} out` : `Holding to binge: ${s.aired} out`;
 }

@@ -51,29 +51,26 @@ function listedSince(saved: SavedShow) {
 }
 
 /**
- * The newest season that counts as out, and the day it counted from. Week by week, that's the
+ * The newest season that counts as out for the "New episodes!" tag. Week by week, that's the
  * season of the newest aired episode. In binge mode a season counts only once it's all out,
  * so a season still airing leaves the one before it as the newest.
  */
-function countedSeason(saved: SavedShow, show: TmdbShow, today: string): { season: number; backOn?: string } {
-  if (watchStyle(saved, show) === 'weekly') {
-    const aired = newestAired(show, today);
-    return { season: aired?.season_number ?? 0, backOn: aired?.air_date ?? undefined };
-  }
-  const now = seasonSoFar(show, today);
-  if (!now) return { season: 0 };
-  return now.complete ? { season: now.season, backOn: now.airedOn } : { season: now.season - 1 };
+function taggedSeason(saved: SavedShow, show: TmdbShow, today: string) {
+  const aired = newestAired(show, today);
+  if (!aired) return 0;
+  if (watchStyle(saved, show) === 'weekly') return aired.season_number;
+  return seasonSoFar(show, today)?.complete ? aired.season_number : aired.season_number - 1;
 }
 
 /**
  * Changes the app makes on its own once show details load. Shows only ever move INTO Watching:
- * - a show in Waiting or Want to see moves to Watching with a "New episodes!" tag when an
- *   episode airs after it went on that list, or a new season starts;
- * - a show already in Watching gets the tag when a new season starts (Done stays put);
- * - in binge mode (the default for most shows) both of those wait until the season's last
- *   episode is out;
+ * - a show in Waiting or Want to see moves to Watching when an episode airs after it went on
+ *   that list, or a new season starts;
+ * - it gets a "New episodes!" tag then, or when a new season starts while it's in Watching
+ *   (Done stays put). In binge mode (the default for most shows) the tag waits until the
+ *   season's last episode is out; until then the show is marked "Holding to binge";
  * - a movie in Waiting moves to Watching on its release day.
- * seenSeason remembers the newest season the app has noticed, so each return is flagged once.
+ * seenSeason remembers the newest season that has had its tag, so each return is flagged once.
  */
 export function automaticChanges(saved: SavedShow, show: TmdbTitle, today = localDate()): Partial<SavedShow> | null {
   if (show.media === 'movie') {
@@ -83,19 +80,22 @@ export function automaticChanges(saved: SavedShow, show: TmdbTitle, today = loca
       : null;
   }
 
-  const { season, backOn } = countedSeason(saved, show, today);
+  const aired = newestAired(show, today);
+  const season = taggedSeason(saved, show, today);
   const parked = saved.list === 'waiting' || saved.list === 'want';
 
-  // A new episode (or, in binge mode, a finished season) since it went into Waiting or Want to see means it's back.
-  const backWhileParked = parked && !!backOn && backOn > listedSince(saved);
+  // A new episode since it went into Waiting or Want to see means it's back.
+  const backWhileParked = parked && !!aired?.air_date && aired.air_date > listedSince(saved);
   // First look at this show: remember where it's at without flagging anything.
   if (saved.seenSeason === undefined && !backWhileParked) return { seenSeason: season };
 
   const newSeason = saved.seenSeason !== undefined && season > saved.seenSeason;
-  if (saved.list !== 'done' && (newSeason || backWhileParked)) {
-    return { list: 'watching', newEpisodes: true, waitingSince: undefined, seenSeason: season };
-  }
-  return newSeason ? { seenSeason: season } : null;
+  if (saved.list === 'done' || !(newSeason || backWhileParked)) return null;
+  // Binge mode, season still airing: into Watching without the tag, which comes with the finale.
+  const holding = !!aired && season < aired.season_number;
+  return holding
+    ? { list: 'watching', waitingSince: undefined, seenSeason: Math.min(saved.seenSeason ?? season, season) }
+    : { list: 'watching', newEpisodes: true, waitingSince: undefined, seenSeason: season };
 }
 
 const byName = (a: SavedShow, b: SavedShow) => a.name.localeCompare(b.name);
