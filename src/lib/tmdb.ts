@@ -14,6 +14,8 @@ export type TmdbEpisode = {
   episode_number: number;
   season_number: number;
   name: string;
+  /** "finale" on a season's last episode, "mid_season" before a break, otherwise "standard". */
+  episode_type?: string;
 };
 
 export type TmdbSeason = {

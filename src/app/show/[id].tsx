@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BingeControl } from '@/components/binge-control';
 import { CastRow, ListControls, RemoveFromList, Reviews } from '@/components/title-parts';
 import { Body, Button, Label, Loading, Notice, Poster } from '@/components/ui';
 import { UpNextSection } from '@/components/up-next';
@@ -109,6 +110,8 @@ export default function ShowScreen() {
         </View>
 
         <ListControls title={show} saved={saved} />
+
+        {saved ? <BingeControl show={show} saved={saved} /> : null}
 
         {aired.length > 0 ? (
           <View style={{ gap: Spacing.two }}>
