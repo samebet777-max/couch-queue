@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
-import { holdingNote, seasonSoFar, watchStyle } from '@/lib/binge';
+import { airingNote, seasonSoFar, watchStyle } from '@/lib/binge';
 import { episodeLabel, episodesLeft, isCaughtUp, newestAired } from '@/lib/episodes';
 import { isFor, type SavedShow } from '@/lib/household';
 import { titleStatus } from '@/lib/next-season';
@@ -19,9 +19,9 @@ export function ShowRow({ saved }: { saved: SavedShow }) {
   const seasonCount =
     show?.media === 'tv' ? realSeasons(show).filter((s) => s.air_date && new Date(s.air_date) <= new Date()).length : 0;
   const status = show ? titleStatus(show) : null;
-  // Binge mode: say how far the season has got while it's still airing.
-  const airing = show?.media === 'tv' && watchStyle(saved, show) === 'binge' ? seasonSoFar(show) : null;
-  const note = airing ? holdingNote(airing) : null;
+  // Say how far the season has got while it's still airing.
+  const airing = show?.media === 'tv' ? seasonSoFar(show) : null;
+  const note = airing && show?.media === 'tv' ? airingNote(airing, watchStyle(saved, show) === 'binge') : null;
   const up = show?.media === 'tv' && saved.upNext ? saved.upNext : null;
   const caughtUp = up && show?.media === 'tv' ? isCaughtUp(show, up) : false;
   const left = up && show?.media === 'tv' ? episodesLeft(show, up) : 0;

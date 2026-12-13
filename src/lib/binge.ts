@@ -50,8 +50,12 @@ export function seasonSoFar(show: TmdbShow, today = localDate()): SeasonSoFar | 
   return { season, aired: aired.episode_number, total: Math.max(total, aired.episode_number), complete, airedOn: aired.air_date };
 }
 
-/** "Holding to binge: 3 of 10 out", for a binge show part way through a season. */
-export function holdingNote(s: SeasonSoFar) {
+/**
+ * How far a season still airing has got: "Holding to binge: 3 of 10 out" in binge mode,
+ * "Airing now: 3 of 10 out" week by week. Null once the season is complete.
+ */
+export function airingNote(s: SeasonSoFar, binge: boolean) {
   if (s.complete) return null;
-  return s.total > s.aired ? `Holding to binge: ${s.aired} of ${s.total} out` : `Holding to binge: ${s.aired} out`;
+  const lead = binge ? 'Holding to binge' : 'Airing now';
+  return s.total > s.aired ? `${lead}: ${s.aired} of ${s.total} out` : `${lead}: ${s.aired} out`;
 }

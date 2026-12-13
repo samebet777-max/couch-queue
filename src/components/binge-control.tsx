@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
-import { holdingNote, seasonSoFar, usualWatchStyle, watchStyle } from '@/lib/binge';
+import { airingNote, seasonSoFar, usualWatchStyle, watchStyle } from '@/lib/binge';
 import { showKey, type SavedShow, type WatchStyle } from '@/lib/household';
 import { useStore } from '@/lib/store';
 import type { TmdbShow } from '@/lib/tmdb';
@@ -18,7 +18,7 @@ export function BingeControl({ show, saved }: { show: TmdbShow; saved: SavedShow
   const { patchShows } = useStore();
   const style = watchStyle(saved, show);
   const now = seasonSoFar(show);
-  const note = style === 'binge' && now ? holdingNote(now) : null;
+  const note = now ? airingNote(now, style === 'binge') : null;
   const choose = (next: WatchStyle) => {
     if (next === style) return;
     // Picking the usual choice again clears it, so the show follows the default.
@@ -29,9 +29,11 @@ export function BingeControl({ show, saved }: { show: TmdbShow; saved: SavedShow
       <Label>How we watch new seasons</Label>
       <Chips options={OPTIONS} value={style} onChange={choose} />
       <Body muted style={{ fontSize: 13 }}>
-        {note
+        {note && style === 'binge'
           ? `${note}. We’ll tell you when the last episode is out.`
-          : style === 'binge'
+          : note
+            ? `${note}. We tell you as soon as each new season starts.`
+            : style === 'binge'
             ? 'When a new season starts, it goes in Watching marked “Holding to binge”. We’ll tell you when the whole season is out.'
             : 'We’ll tell you as soon as a new season starts.'}
       </Body>
