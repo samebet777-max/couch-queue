@@ -10,6 +10,8 @@ export const LISTS: { key: ListName; label: string }[] = [
   { key: 'done', label: 'Done' },
 ];
 
+export type WatchStyle = 'binge' | 'weekly';
+
 export type Member = { id: string; name: string; joinedAt: number; updatedAt: number; removed?: boolean };
 
 export type SavedShow = {
@@ -33,6 +35,11 @@ export type SavedShow = {
   tidied?: boolean;
   /** Newest season the app has seen air, so a new season is flagged exactly once. */
   seenSeason?: number;
+  /**
+   * How a new season reaches Watching. 'binge' waits until the whole season is out; 'weekly'
+   * moves it on the first new episode. Missing means the usual for that show (see watchStyle()).
+   */
+  watchStyle?: WatchStyle;
   /** The next episode the household will watch, shared by everyone. Missing means not tracked. */
   upNext?: { season: number; episode: number };
 };

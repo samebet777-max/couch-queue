@@ -14,6 +14,7 @@ export type Saved = {
   newEpisodes?: boolean;
   seenSeason?: number;
   addedBy?: string;
+  watchStyle?: 'binge' | 'weekly';
 };
 
 export type Household = {
@@ -22,11 +23,12 @@ export type Household = {
   shows: Record<string, Saved>;
 };
 
-type Episode = { air_date: string | null; episode_number: number; season_number: number };
+type Episode = { air_date: string | null; episode_number: number; season_number: number; episode_type?: string };
 export type TvDetails = {
   last_episode_to_air: Episode | null;
   next_episode_to_air: Episode | null;
-  seasons?: { season_number: number; air_date: string | null }[];
+  seasons?: { season_number: number; air_date: string | null; episode_count?: number }[];
+  genres?: { id: number }[];
 };
 export type MovieDetails = { release_date: string | null };
 
@@ -64,6 +66,42 @@ export function newestAired(d: TvDetails, today: string) {
   return last?.air_date && last.air_date <= today ? last : null;
 }
 
+// Binge mode, the same as src/lib/binge.ts in the app: a show waits for the whole season
+// before it moves to Watching or gets its alert. Keep the two in step.
+
+/** Soaps, talk shows and news air most days, so nobody waits for the end of their season. */
+const DAILY_GENRES = new Set([10763, 10766, 10767]);
+const DAILY_SEASON_LENGTH = 40;
+
+export function watchStyle(saved: Saved, d: TvDetails): 'binge' | 'weekly' {
+  if (saved.watchStyle) return saved.watchStyle;
+  if (d.genres?.some((g) => DAILY_GENRES.has(g.id))) return 'weekly';
+  const longest = Math.max(0, ...(d.seasons ?? []).filter((s) => s.season_number > 0).map((s) => s.episode_count ?? 0));
+  return longest > DAILY_SEASON_LENGTH ? 'weekly' : 'binge';
+}
+
+/** Whether the season of the newest aired episode is all out: its finale aired, or its last listed episode did with nothing more scheduled. */
+export function seasonComplete(d: TvDetails, today: string) {
+  const aired = newestAired(d, today);
+  if (!aired?.air_date) return false;
+  const total = d.seasons?.find((s) => s.season_number === aired.season_number)?.episode_count ?? 0;
+  const next = d.next_episode_to_air;
+  const moreScheduled =
+    !!next && next !== aired && next.season_number === aired.season_number && next.episode_number > aired.episode_number;
+  return !moreScheduled && (aired.episode_type === 'finale' || (total > 0 && aired.episode_number >= total));
+}
+
+/**
+ * The newest season that counts as out, and the day it counted from (as countedSeason in the
+ * app). In binge mode a season still airing leaves the one before it as the newest.
+ */
+export function countedSeason(saved: Saved, d: TvDetails, today: string): { season: number; on?: string } {
+  const aired = newestAired(d, today);
+  if (!aired?.air_date) return { season: 0 };
+  if (watchStyle(saved, d) === 'weekly' || seasonComplete(d, today)) return { season: aired.season_number, on: aired.air_date };
+  return { season: aired.season_number - 1 };
+}
+
 /** When a show went into Waiting or Want to see; older records fall back to the day it was added. */
 const listedSince = (saved: Saved) => saved.waitingSince ?? new Date(saved.addedAt).toISOString().slice(0, 10);
 
@@ -80,12 +118,11 @@ export function moveFor(saved: Saved, d: TvDetails | MovieDetails, today: string
       ? { list: 'watching', newEpisodes: true, waitingSince: undefined }
       : null;
   }
-  const aired = newestAired(d as TvDetails, today);
-  if (!aired?.air_date) return null;
-  const back = aired.air_date > listedSince(saved);
-  const newSeason = saved.seenSeason !== undefined && aired.season_number > saved.seenSeason;
+  const { season, on } = countedSeason(saved, d as TvDetails, today);
+  const back = !!on && on > listedSince(saved);
+  const newSeason = saved.seenSeason !== undefined && season > saved.seenSeason;
   return back || newSeason
-    ? { list: 'watching', newEpisodes: true, waitingSince: undefined, seenSeason: aired.season_number }
+    ? { list: 'watching', newEpisodes: true, waitingSince: undefined, seenSeason: season }
     : null;
 }
 
@@ -124,29 +161,54 @@ export function alertsFor(
     const recent = (date: string | null | undefined): date is string =>
       !!date && date <= today && daysBetween(date, today) <= RECENT_DAYS;
     const parked = saved.list === 'waiting' || saved.list === 'want';
-    // A season whose first episode aired in the last few days, even if the app hasn't been opened.
-    const premiere = seasons?.find((x) => x.season_number === last?.season_number)?.air_date;
-    const cameBack =
-      last &&
-      recent(aired) &&
-      (saved.newEpisodes ||
-        (parked && aired > since) ||
-        (saved.seenSeason !== undefined && last.season_number > saved.seenSeason) ||
-        recent(premiere));
-    if (cameBack && last) {
-      const first = last.season_number <= 1;
-      add(
-        `back:S${last.season_number}`,
-        first ? `${saved.name} has premiered!` : `${saved.name} is back!`,
-        `${first ? 'The first episodes are' : `New episodes of season ${last.season_number} are`} out. It’s on your Watching list.`,
-      );
+    const binge = watchStyle(saved, d as TvDetails) === 'binge';
+    if (binge) {
+      // Binge mode: one alert when the season's last episode is out, not when it starts.
+      const cameBack =
+        last &&
+        recent(aired) &&
+        seasonComplete(d as TvDetails, today) &&
+        (saved.newEpisodes ||
+          (parked && aired > since) ||
+          (saved.seenSeason !== undefined && last.season_number > saved.seenSeason));
+      if (cameBack && last) {
+        add(
+          `complete:S${last.season_number}`,
+          `${saved.name}: the whole season is out!`,
+          `All of season ${last.season_number} is out, ready to binge. It’s on your Watching list.`,
+        );
+      }
+    } else {
+      // A season whose first episode aired in the last few days, even if the app hasn't been opened.
+      const premiere = seasons?.find((x) => x.season_number === last?.season_number)?.air_date;
+      const cameBack =
+        last &&
+        recent(aired) &&
+        (saved.newEpisodes ||
+          (parked && aired > since) ||
+          (saved.seenSeason !== undefined && last.season_number > saved.seenSeason) ||
+          recent(premiere));
+      if (cameBack && last) {
+        const first = last.season_number <= 1;
+        add(
+          `back:S${last.season_number}`,
+          first ? `${saved.name} has premiered!` : `${saved.name} is back!`,
+          `${first ? 'The first episodes are' : `New episodes of season ${last.season_number} are`} out. It’s on your Watching list.`,
+        );
+      }
     }
 
     if (saved.list === 'want') continue;
     if (next?.air_date && next.episode_number === 1 && next.air_date > today) {
       const season = next.season_number;
       if (daysBetween(today, next.air_date) === 1) {
-        add(`tomorrow:S${season}`, `${saved.name} returns tomorrow`, `Season ${season} starts ${pretty(next.air_date)}.`);
+        add(
+          `tomorrow:S${season}`,
+          `${saved.name} returns tomorrow`,
+          binge
+            ? `Season ${season} starts ${pretty(next.air_date)}. It moves to Watching once the whole season is out.`
+            : `Season ${season} starts ${pretty(next.air_date)}.`,
+        );
       } else {
         add(
           `date:S${season}:${next.air_date}`,
