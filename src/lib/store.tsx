@@ -15,6 +15,7 @@ import {
   type SavedShow,
 } from './household';
 import { localDate } from './smart-lists';
+import { recall, remember } from './remember';
 import { fetchHousehold, hasSync, pushHousehold } from './sync';
 
 const STORAGE_KEY = 'couchqueue:v1';
@@ -70,14 +71,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => raw && setSaved(JSON.parse(raw) as Saved))
-      .catch(() => {})
-      .finally(() => setReady(true));
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        const local = raw ? (JSON.parse(raw) as Saved) : null;
+        if (local?.household) {
+          setSaved(local);
+          return;
+        }
+        // The phone forgot its saved copy: reopen the remembered list from the server.
+        const backup = hasSync ? await recall() : null;
+        if (!backup) return;
+        const remote = await fetchHousehold(backup.code);
+        if (remote?.members?.[backup.meId]) setSaved({ household: remote, meId: backup.meId });
+      } catch {
+        // Fall through to the welcome screen.
+      } finally {
+        setReady(true);
+      }
+    })();
   }, []);
 
   useEffect(() => {
-    if (ready) AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(saved)).catch(() => {});
+    if (!ready) return;
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(saved)).catch(() => {});
+    // Never cleared here: a launch that fails to reopen the list (say, offline) must not lose the backup.
+    if (saved.household && saved.meId) remember({ code: saved.household.code, meId: saved.meId });
   }, [saved, ready]);
 
   const applyRemote = useCallback((remote: Household | null) => {
